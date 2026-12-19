@@ -410,7 +410,8 @@ class PorscheVehicle:
 
             bdata = {k: self.status[k] for k in BASE_DATA if k in self.status}
 
-            bdata["name"] = self.status["customName"] if "customName" in self.status else bdata["modelName"]
+            # The API sometimes leaves out modelName. Keep the name we already have then.
+            bdata["name"] = self.status.get("customName") or bdata.get("modelName") or self.data.get("name") or self.vin
 
             _LOGGER.debug(
                 "Got base data for vehicle '%s': %s",
