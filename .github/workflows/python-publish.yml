@@ -1,31 +1,132 @@
-# This workflow will upload a Python Package using Twine when a release is created
-# For more information see: https://help.github.com/en/actions/language-and-framework-guides/using-python-with-github-actions#publishing-to-package-registries
-
-name: Upload Python Package
+name: Validate and release
 
 on:
-  release:
-    types: [created]
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['[0-9]*']
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  deploy:
-
+  version:
+    name: Read package version
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
-    - uses: actions/checkout@v2
-    - name: Set up Python
-      uses: actions/setup-python@v2
-      with:
-        python-version: '3.x'
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install setuptools wheel twine
-    - name: Build and publish
-      env:
-        TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
-        TWINE_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
-      run: |
-        python setup.py sdist bdist_wheel
-        twine upload dist/*
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install packaging
+      - id: version
+        run: |
+          python .github/scripts/release.py version >> "$GITHUB_OUTPUT"
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: Validate Python ${{ matrix.python }}
+    needs: version
+    # Use an explicit runner with setup-python builds for our minimum Python.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e . pytest packaging
+      - name: Test release automation
+        run: python -m pytest
+      - name: Build and check distributions
+        if: matrix.python == '3.13'
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Smoke-test the built wheel and installed CLI
+        if: matrix.python == '3.13'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-smoke"
+          "$RUNNER_TEMP/wheel-smoke/bin/python" -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-smoke/bin/python" -c 'import os; from importlib.metadata import version; from pyporscheconnectapi.account import PorscheConnectAccount; from pyporscheconnectapi.cli import cli; assert version("pyporscheconnectapi") == os.environ["VERSION"]'
+          "$RUNNER_TEMP/wheel-smoke/bin/porschecli" --help
+      - uses: actions/upload-artifact@v7
+        if: matrix.python == '3.13'
+        with:
+          name: validated-dist
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish validated version
+    if: github.event_name == 'push' && github.repository == 'CJNE/pyporscheconnectapi'
+    needs: [version, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Recheck the release after acquiring this lock. Never cancel an uploader.
+    concurrency:
+      group: pypi-${{ needs.version.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      RELEASE_SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install packaging twine
+      - uses: actions/download-artifact@v8
+        with:
+          name: validated-dist
+          path: dist
+      - name: Recheck version and prepare draft release
+        id: prepare
+        run: python .github/scripts/release.py prepare >> "$GITHUB_OUTPUT"
+      # Keep the existing publisher and credentials. GITHUB_TOKEN-created
+      # releases cannot trigger a second release-event workflow.
+      - name: Upload validated distributions to PyPI
+        if: steps.prepare.outputs.publish == 'true'
+        env:
+          TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
+          TWINE_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
+        run: |
+          test -n "$TWINE_USERNAME"
+          test -n "$TWINE_PASSWORD"
+          python -m twine upload --non-interactive --skip-existing dist/*
+      - name: Publish GitHub release after successful upload
+        if: steps.prepare.outputs.publish == 'true'
+        run: python .github/scripts/release.py finish
