@@ -71,7 +71,20 @@ def command(args):
 
 
 def release_for(version):
-    return api("releases/tags/" + quote(version, safe=""), missing=True)
+    release = api("releases/tags/" + quote(version, safe=""), missing=True)
+    if release is not None:
+        return release
+    # The by-tag endpoint excludes drafts. Authenticated release listings include
+    # them, which is essential both after draft creation and when resuming uploads.
+    page = 1
+    while True:
+        releases = api(f"releases?per_page=100&page={page}")
+        for release in releases:
+            if release["tag_name"] == version:
+                return release
+        if len(releases) < 100:
+            return None
+        page += 1
 
 
 def verify_tag(version, sha):
