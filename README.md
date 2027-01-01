@@ -101,3 +101,24 @@ Install pyporscheconnectapi using pip (requires python >= 3.10)
 ### Example client usage
 
 Please refer to the examples provided in the repository.
+
+## Development
+
+Install the Git hooks and run the checks locally:
+
+```sh
+uvx pre-commit install
+uvx pre-commit run --all-files
+```
+
+The hooks check file hygiene, Python linting, and formatting. CI runs both
+`ruff check` and `ruff format --check` using the version required by
+`pyproject.toml`. When updating Ruff, update that requirement and the matching
+revision in `.pre-commit-config.yaml` together.
+
+Dependabot checks for GitHub Actions updates weekly and groups them into one PR.
+
+## Releasing
+
+See [the release guide](.github/RELEASING.md) for automatic PyPI publishing and
+GitHub releases when a version bump is merged into `main`.

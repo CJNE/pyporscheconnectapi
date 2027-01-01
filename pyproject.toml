@@ -3,11 +3,17 @@ requires = ["setuptools>=65", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.ruff]
+required-version = "==0.17.8"
 line-length = 160
 
 [tool.ruff.lint]
 select = [ "ALL" ]
-ignore = [ "ANN", "CPY001", "PLR2004", "PLR0912", "PLR0913", "PLR0917", "TC001", "C901", "B008", "D203", "D213" ]
+ignore = [ "ANN", "CPY001", "PLR2004", "PLR0912", "PLR0913", "PLR0917", "TC001", "C901", "B008", "D203", "D213", "COM812" ]
 
 [tool.ruff.lint.per-file-ignores]
 "examples/*.py" = [ "INP001", "T201" ]
+# Standalone CI helper: stdout is the GitHub Actions output protocol;
+# subprocess calls use argument lists and inspect return codes explicitly.
+".github/scripts/*.py" = [ "D", "INP001", "FBT002", "T201", "S603", "S607" ]
+# Assertions, fixture-only parameters and positional flags are intentional in tests.
+"tests/*.py" = [ "D", "INP001", "S101", "ARG001", "ARG005", "FBT003", "S603", "S607" ]
