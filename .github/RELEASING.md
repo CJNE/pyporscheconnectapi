@@ -9,8 +9,9 @@
    reads its syntax tree without executing setup to discover the version.
 3. The **Validate and release** workflow tests the release automation on
    Python 3.10, 3.13 and 3.14 using Ubuntu 24.04. Python 3.13 also builds the
-   wheel and sdist, checks them with Twine, and imports the account and CLI
-   modules from the wheel in a clean environment. These are offline checks;
+   wheel and sdist, checks them with Twine, imports the account and CLI
+   modules from the wheel in a clean environment, and invokes the installed
+   `porschecli --help` entry point from outside the source tree. These are offline checks;
    they do not exercise the live Porsche API.
 4. Only after every validation job succeeds does the publisher create a tag at
    that exact commit, prepare a draft GitHub release, upload those validated
@@ -72,6 +73,11 @@ retained unchanged, including its own list of PRs.
   PyPI. PyPI files are immutable and are never overwritten. Finalization runs
   only after a successful upload step. Never delete/move tags or releases to
   publish different code under the same version.
+- Jobs have explicit timeouts: version discovery gets 5 minutes, Ruff gets
+  10 minutes, and validation, hygiene/workflow checks and publishing each get
+  15 minutes. A timeout can interrupt an upload; recover by rerunning the failed
+  job as described above. The version-scoped publisher lock still never cancels
+  an active publisher to make room for a newer run.
 - GitHub/API/network errors fail closed. Only HTTP 404 means a missing release
   or tag. A notes-generation failure happens before creating a new tag.
 

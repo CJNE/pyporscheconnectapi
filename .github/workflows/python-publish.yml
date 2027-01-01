@@ -16,6 +16,7 @@ jobs:
   version:
     name: Read package version
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -40,6 +41,7 @@ jobs:
     needs: version
     # Use an explicit runner with setup-python builds for our minimum Python.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     strategy:
@@ -63,7 +65,7 @@ jobs:
           python -m pip install build twine
           python -m build
           python -m twine check dist/*
-      - name: Import the built wheel in a clean environment
+      - name: Smoke-test the built wheel and installed CLI
         if: matrix.python == '3.13'
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -72,6 +74,7 @@ jobs:
           "$RUNNER_TEMP/wheel-smoke/bin/python" -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/wheel-smoke/bin/python" -c 'import os; from importlib.metadata import version; from pyporscheconnectapi.account import PorscheConnectAccount; from pyporscheconnectapi.cli import cli; assert version("pyporscheconnectapi") == os.environ["VERSION"]'
+          "$RUNNER_TEMP/wheel-smoke/bin/porschecli" --help
       - uses: actions/upload-artifact@v7
         if: matrix.python == '3.13'
         with:
@@ -85,6 +88,7 @@ jobs:
     if: github.event_name == 'push' && github.repository == 'CJNE/pyporscheconnectapi'
     needs: [version, validate]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Recheck the release after acquiring this lock. Never cancel an uploader.
     concurrency:
       group: pypi-${{ needs.version.outputs.version }}

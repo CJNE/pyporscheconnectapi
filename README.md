@@ -108,13 +108,16 @@ Install the Git hooks and run the checks locally:
 
 ```sh
 uvx pre-commit install
-uvx pre-commit run --all-files
+uvx --with shellcheck-py pre-commit run --all-files
 ```
 
-The hooks check file hygiene, Python linting, and formatting. CI runs both
-`ruff check` and `ruff format --check` using the version required by
-`pyproject.toml`. When updating Ruff, update that requirement and the matching
-revision in `.pre-commit-config.yaml` together.
+The hooks check file hygiene, GitHub Actions workflows (with `actionlint`),
+Python linting, and formatting. The first workflow check downloads a pinned Go
+toolchain to build `actionlint`; ShellCheck enables checks of embedded shell
+scripts. CI enforces all of these checks, including both `ruff check` and
+`ruff format --check` using the version required by `pyproject.toml`. When
+updating Ruff, update that requirement and the matching revision in
+`.pre-commit-config.yaml` together.
 
 Dependabot checks for GitHub Actions updates weekly and groups them into one PR.
 

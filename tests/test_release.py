@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -354,6 +355,8 @@ def test_workflow_gates_upload_and_finalization_on_validation():
     assert "branches: [main]" in workflow
     assert "python: ['3.10', '3.13', '3.14']" in validator
     assert "from pyporscheconnectapi.account import PorscheConnectAccount" in validator
+    assert '"$RUNNER_TEMP/wheel-smoke/bin/porschecli" --help' in validator
+    assert validator.index('cd "$RUNNER_TEMP"') < validator.index('bin/porschecli" --help')
     publisher = workflow.split("\n  publish:\n", 1)[1]
     assert "needs: [version, validate]" in publisher
     assert "github.event_name == 'push'" in publisher
@@ -366,3 +369,26 @@ def test_workflow_gates_upload_and_finalization_on_validation():
     assert "actions/download-artifact@v8" in publisher
     assert "ref: ${{ needs.version.outputs.sha }}" in publisher
     assert "\n  release:\n" not in workflow  # No release-event chaining.
+
+
+@pytest.mark.parametrize("filename", ["python-publish.yml", "ruff.yml"])
+def test_every_ci_job_has_a_bounded_timeout(filename):
+    """Prevent accidentally restoring the Actions default six-hour timeout."""
+    workflow = (ROOT / ".github/workflows" / filename).read_text()
+    jobs = re.split(r"(?m)^  [a-z][a-z0-9_-]*:\n", workflow.split("\njobs:\n", 1)[1])[1:]
+    assert jobs
+    for job in jobs:
+        match = re.search(r"(?m)^    timeout-minutes: (\d+)$", job)
+        assert match is not None
+        assert 0 < int(match[1]) <= 15
+
+
+def test_ci_enforces_hygiene_and_workflow_checks():
+    """Run all non-Ruff hooks in CI; Ruff has its own check-only job."""
+    workflow = (ROOT / ".github/workflows/ruff.yml").read_text()
+    hygiene = workflow.split("\n  hygiene:\n", 1)[1]
+    assert "pre-commit run --all-files --show-diff-on-failure" in hygiene
+    assert "SKIP: ruff-check,ruff-format" in hygiene
+    hooks = (ROOT / ".pre-commit-config.yaml").read_text()
+    for hook in ("check-added-large-files", "check-yaml", "end-of-file-fixer", "trailing-whitespace", "actionlint"):
+        assert f"- id: {hook}\n" in hooks
